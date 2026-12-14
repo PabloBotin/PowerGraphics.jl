@@ -251,3 +251,30 @@ end
         @test a ≈ b
     end
 end
+
+@testset "bar-mode overlays are reference lines that keep the stack legend" begin
+    plots = Dict(
+        pkg => reserve_plot(backend, reg1; bar = true) for (pkg, backend) in TEST_BACKENDS
+    )
+    cm = plots["cairomakie"]
+    pl = plots["plotlylight"]
+    # One hourly step per row, so the bar value of the requirement is its sum.
+    hline = only(s for s in get_plot_series(cm) if s.label == "Requirement")
+    @test hline.kind == :hline
+    @test only(hline.values) ≈ sum(reg1_requirement)
+    @test all(s.kind == :bar for s in get_plot_series(cm) if s.label != "Requirement")
+    # PlotlyLight draws the same level as a flat line.
+    @test series_values(pl, "Requirement") ≈ fill(sum(reg1_requirement), 2)
+    # The legend lists every provision category, then the requirement.
+    provision = [s.label for s in get_plot_series(cm) if s.kind == :bar]
+    @test cm.legend_labels == vcat(provision, "Requirement")
+    @test count(e -> e isa CairoMakie.Legend, cm.figure.content) == 1
+
+    # The fuel plot load line follows the same rule.
+    p_fuel =
+        plot_fuel(service_results_uc; set_display = false, bar = true, auto_units = false)
+    load = only(s for s in get_plot_series(p_fuel) if s.label == "Load")
+    @test load.kind == :hline
+    @test last(p_fuel.legend_labels) == "Load"
+    @test length(p_fuel.legend_labels) == length(get_plot_series(p_fuel))
+end

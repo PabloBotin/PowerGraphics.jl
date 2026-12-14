@@ -95,20 +95,31 @@ function get_palette_seriescolor(backend::PlotlyLightBackend, palette)
     return get_palette_plotly(palette)
 end
 
-# Map each fuel-category name to its palette color, cycling through
-# `color_range` for categories absent from the palette.
+# Map each fuel-category name to its palette color. Categories absent from the
+# palette take the `color_range` colors no displayed category uses, in order, then
+# cycle through the full `color_range`.
 function _match_fuel_colors(names, palette, color_range)
-    color_fuel =
-        DataFrames.DataFrame(; fuels = get_palette_category(palette), colors = color_range)
+    categories = get_palette_category(palette)
+    matched = Dict{String, eltype(color_range)}()
+    for name in names
+        ix = findfirst(==(name), categories)
+        isnothing(ix) || (matched[name] = color_range[ix])
+    end
+    used = Set(values(matched))
+    unused = filter(c -> !(c in used), color_range)
     default = Vector{eltype(color_range)}()
     fallback_idx = 1
     for name in names
-        matched_rows = findall(in([name]), color_fuel.fuels)
-        if !isempty(matched_rows)
-            push!(default, color_fuel[matched_rows[1], :colors])
+        if haskey(matched, name)
+            push!(default, matched[name])
         else
             @debug "No palette color for fuel category '$name', using fallback"
-            push!(default, color_range[mod1(fallback_idx, length(color_range))])
+            if fallback_idx <= length(unused)
+                push!(default, unused[fallback_idx])
+            else
+                cycle_idx = fallback_idx - length(unused)
+                push!(default, color_range[mod1(cycle_idx, length(color_range))])
+            end
             fallback_idx += 1
         end
     end

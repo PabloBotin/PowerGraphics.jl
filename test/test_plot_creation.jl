@@ -426,3 +426,67 @@ try
 finally
     nothing
 end
+
+@testset "path separators in a title do not nest the save path" begin
+    save_dir = mktempdir()
+    kwargs = Dict{Symbol, Any}(:save => save_dir)
+    @test PG._resolve_save_file(CairoMakieBackend(), "North/REG a\\b", kwargs) ==
+          joinpath(save_dir, "North_REG_a_b.png")
+
+    results = Dict(
+        "x" => DataFrames.DataFrame(
+            "DateTime" => DateTime(2024, 1, 1):Hour(1):DateTime(2024, 1, 1, 2),
+            "a" => [1.0, 2.0, 3.0],
+        ),
+    )
+    p = plot_results(results; set_display = false, title = "North/REG", save = save_dir)
+    @test readdir(save_dir) == ["North_REG.png"]
+    # The displayed title is unchanged.
+    @test get_plot_title(p) == "North/REG"
+end
+
+@testset "flattened results labels stay unique" begin
+    time = DateTime(2024, 1, 1):Hour(1):DateTime(2024, 1, 1, 1)
+    results = Dict(
+        "A__B" => DataFrames.DataFrame("DateTime" => time, "C" => [1.0, 2.0]),
+        "A" => DataFrames.DataFrame("DateTime" => time, "B__C" => [10.0, 20.0]),
+    )
+    flat = PG._flatten_result_categories(first(PG._split_results_time(results)))
+    @test sort(names(flat)) == ["A__B__C", "A__B__C_1"]
+    @test sort([sum(c) for c in eachcol(flat)]) == [3.0, 30.0]
+    for (_, backend) in TEST_BACKENDS
+        p = plot_results(
+            results;
+            backend = backend,
+            set_display = false,
+            combine_categories = false,
+            label_fn = identity,
+        )
+        @test sort(collect(keys(series_map(p)))) == ["A__B__C", "A__B__C_1"]
+    end
+end
+
+@testset "unmatched fuel categories avoid colors of displayed categories" begin
+    palette = PG.PALETTE
+    colors = PG.get_palette_seriescolor(CairoMakieBackend(), palette)
+    categories = PG.get_palette_category(palette)
+    # The first palette category is displayed, so the first fallback skips its color.
+    fallback =
+        PG._match_fuel_colors([categories[1], "Unknown A", "Unknown B"], palette, colors)
+    @test fallback[1] == colors[1]
+    @test fallback[2] == colors[2]
+    @test fallback[3] == colors[3]
+    # Without matched categories, fallbacks start at the beginning of the palette.
+    @test PG._match_fuel_colors(["Unknown"], palette, colors) == [colors[1]]
+    # Once every unused color is taken, fallbacks cycle through the full range.
+    cycled = PG._match_fuel_colors(vcat(categories, ["Unknown"]), palette, colors)
+    @test cycled[1:length(categories)] == colors
+    @test last(cycled) == colors[1]
+end
+
+@testset "unstacked bar legend lists every series" begin
+    time = DateTime(2024, 1, 1):Hour(1):DateTime(2024, 1, 1, 1)
+    df = DataFrames.DataFrame("DateTime" => time, "a" => [1.0, 2.0], "b" => [3.0, 4.0])
+    p = plot_dataframe(df; bar = true, stack = false, set_display = false)
+    @test p.legend_labels == ["a", "b"]
+end

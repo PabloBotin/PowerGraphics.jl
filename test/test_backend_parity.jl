@@ -126,6 +126,17 @@ test_deprecated(f::Function) = @test_logs (:warn, r"deprecated") match_mode = :a
         r"`plot_powerdata_plotly!` is deprecated; call `plot_results!\(",
         () -> PG.plot_powerdata_plotly!(fresh(), gen_uc; set_display = false),
     )
+    # `plot_results` needs a converted input, so the warning says how.
+    powerdata_hint =
+        r"must be converted to a `Dict\{String, DataFrame\}` whose entries carry a `DateTime` column"
+    warns_once(
+        powerdata_hint,
+        () -> PG.plot_powerdata_plotly(gen_uc; set_display = false),
+    )
+    warns_once(
+        powerdata_hint,
+        () -> PG.plot_powerdata_plotly!(fresh(), gen_uc; set_display = false),
+    )
     warns_once(
         r"use plot_results! with .*`plot_dataframe!`",
         () -> PG.plot_powerdata!(fresh(), gen_uc; backend = plotly, set_display = false),

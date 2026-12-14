@@ -2,7 +2,7 @@
 
 # Shared by the deprecated `_plotly` shims: warns and returns `PlotlyLightBackend()`.
 # A `backend` key word is rejected since the name already fixes the backend.
-function _deprecated_plotly_backend(old::String, new::String, kwargs)
+function _deprecated_plotly_backend(old::String, new::String, kwargs, hint::String = "")
     haskey(kwargs, :backend) && throw(
         ArgumentError(
             "`$old` always renders with `PlotlyLightBackend()` and does not accept a " *
@@ -11,7 +11,7 @@ function _deprecated_plotly_backend(old::String, new::String, kwargs)
     )
     @warn "`$old` is deprecated; call `$new(...; backend = PlotlyLightBackend())` " *
           "instead. The `_plotly`-suffixed names will be removed in a future " *
-          "breaking release."
+          "breaking release.$hint"
     return PlotlyLightBackend()
 end
 
@@ -204,6 +204,11 @@ end
     return plot_fuel!(p, result; backend = backend, kwargs...)
 end
 
+# `plot_results` takes a `Dict{String, DataFrame}`, not a `PowerData`.
+const _POWERDATA_PLOTLY_HINT =
+    " The `PowerData` input must be converted to a `Dict{String, DataFrame}` whose " *
+    "entries carry a `DateTime` column."
+
 """
     plot_powerdata_plotly(powerdata)
     plot_powerdata_plotly!(plot, powerdata)
@@ -213,7 +218,12 @@ end
     `Dict{String, DataFrame}` and `backend = PlotlyLightBackend()` instead.
 """
 function plot_powerdata_plotly(powerdata::PA.PowerData; kwargs...)
-    backend = _deprecated_plotly_backend("plot_powerdata_plotly", "plot_results", kwargs)
+    backend = _deprecated_plotly_backend(
+        "plot_powerdata_plotly",
+        "plot_results",
+        kwargs,
+        _POWERDATA_PLOTLY_HINT,
+    )
     return _plot_powerdata!(_empty_plot(backend), powerdata, backend; kwargs...)
 end
 
@@ -222,6 +232,11 @@ end
     powerdata::PA.PowerData;
     kwargs...,
 )
-    backend = _deprecated_plotly_backend("plot_powerdata_plotly!", "plot_results!", kwargs)
+    backend = _deprecated_plotly_backend(
+        "plot_powerdata_plotly!",
+        "plot_results!",
+        kwargs,
+        _POWERDATA_PLOTLY_HINT,
+    )
     return _plot_powerdata!(p, powerdata, backend; kwargs...)
 end

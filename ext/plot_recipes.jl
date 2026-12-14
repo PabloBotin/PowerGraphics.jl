@@ -6,6 +6,9 @@ mutable struct CairoMakiePlot
     axis::CairoMakie.Axis
     series_count::Int
     has_legend::Bool
+    # Legend entries for bar plots, whose stacked `barplot!` carries no per-bar labels.
+    legend_labels::Vector{String}
+    legend_elements::Vector{CairoMakie.LegendElement}
 end
 
 function PowerGraphics._empty_plot(backend::PowerGraphics.CairoMakieBackend)
@@ -13,7 +16,7 @@ function PowerGraphics._empty_plot(backend::PowerGraphics.CairoMakieBackend)
     # stack plots too much.
     fig = CairoMakie.Figure(; size = (1280, 720))
     ax = CairoMakie.Axis(fig[1, 1])
-    return CairoMakiePlot(fig, ax, 0, false)
+    return CairoMakiePlot(fig, ax, 0, false, String[], CairoMakie.LegendElement[])
 end
 
 PowerGraphics._drawn_series_count(
@@ -57,16 +60,39 @@ function PowerGraphics._dataframe_plots_internal(
         plot.axis.title = opts.title
     end
 
-    # For stacked bar plots CairoMakie's auto-legend extraction fails because a
-    # single barplot! object with a vector `color` attribute has no per-element
-    # color→label mapping. We capture the entries here and build the legend
-    # manually with PolyElement below.
-    bar_legend_entries = nothing
-
     if opts.bar
         plot_data = sum(data; dims = 1) ./ interval
 
-        if opts.stack
+        if opts.nofill
+            # Unfilled bar-mode series (e.g. a requirement or load overlay) are
+            # reference lines at their bar value, stacked by sign like the bars.
+            levels = if opts.stack
+                lower_b, upper_b =
+                    PowerGraphics._signed_stack_bounds(plot_data, opts.series_negative)
+                ifelse.(plot_data .>= 0, upper_b, lower_b)
+            else
+                plot_data
+            end
+            for (ix, label) in enumerate(labels)
+                CairoMakie.hlines!(
+                    plot.axis,
+                    [levels[ix]];
+                    color = seriescolor[ix],
+                    label = string(label),
+                    linestyle = opts.linestyle,
+                    linewidth = opts.linewidth,
+                )
+                push!(plot.legend_labels, string(label))
+                push!(
+                    plot.legend_elements,
+                    CairoMakie.LineElement(;
+                        color = seriescolor[ix],
+                        linestyle = opts.linestyle,
+                        linewidth = opts.linewidth,
+                    ),
+                )
+            end
+        elseif opts.stack
             # CairoMakie stacks within a single barplot! call when given
             # per-element stack ids. Plotting one slice per call (each with
             # stack=[1]) just overlays bars at the same x — that's what the
@@ -83,7 +109,11 @@ function PowerGraphics._dataframe_plots_internal(
                 color = bar_colors,
                 label = string.(labels),
             )
-            bar_legend_entries = (string.(labels), bar_colors)
+            append!(plot.legend_labels, string.(labels))
+            append!(
+                plot.legend_elements,
+                [CairoMakie.PolyElement(; color = c) for c in bar_colors],
+            )
 
             plot.axis.xticks = ([1], [""])
         else
@@ -97,6 +127,8 @@ function PowerGraphics._dataframe_plots_internal(
                     color = color,
                     label = string(label),
                 )
+                push!(plot.legend_labels, string(label))
+                push!(plot.legend_elements, CairoMakie.PolyElement(; color = color))
             end
             plot.axis.xticks = (collect(x_positions), string.(labels))
             # Long category labels (e.g. "APV: RenewableDispatch__Curtailment")
@@ -239,42 +271,23 @@ function PowerGraphics._dataframe_plots_internal(
             legend_kwargs[:labelsize] = opts.legend_font_size
         end
 
-        if opts.legend_position == :bottom
-            if !isnothing(bar_legend_entries)
-                bar_labels, bar_colors = bar_legend_entries
-                elems = [CairoMakie.PolyElement(; color = c) for c in bar_colors]
-                CairoMakie.Legend(
-                    plot.figure[2, 1],
-                    elems,
-                    bar_labels;
-                    orientation = :horizontal,
-                    tellwidth = false,
-                    tellheight = true,
-                    legend_kwargs...,
-                )
-            else
-                CairoMakie.Legend(
-                    plot.figure[2, 1],
-                    plot.axis;
-                    orientation = :horizontal,
-                    tellwidth = false,
-                    tellheight = true,
-                    legend_kwargs...,
-                )
-            end
+        # Bar plots use the hand-built entries; other plots read the axis.
+        legend_content = if isempty(plot.legend_labels)
+            (plot.axis,)
         else
-            if !isnothing(bar_legend_entries)
-                bar_labels, bar_colors = bar_legend_entries
-                elems = [CairoMakie.PolyElement(; color = c) for c in bar_colors]
-                CairoMakie.Legend(
-                    plot.figure[1, 2],
-                    elems,
-                    bar_labels;
-                    legend_kwargs...,
-                )
-            else
-                CairoMakie.Legend(plot.figure[1, 2], plot.axis; legend_kwargs...)
-            end
+            (plot.legend_elements, plot.legend_labels)
+        end
+        if opts.legend_position == :bottom
+            CairoMakie.Legend(
+                plot.figure[2, 1],
+                legend_content...;
+                orientation = :horizontal,
+                tellwidth = false,
+                tellheight = true,
+                legend_kwargs...,
+            )
+        else
+            CairoMakie.Legend(plot.figure[1, 2], legend_content...; legend_kwargs...)
         end
         plot.has_legend = true
     end

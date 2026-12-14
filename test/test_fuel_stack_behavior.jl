@@ -334,3 +334,32 @@ end
     @info("removing test files")
     rm(save_root; recursive = true)
 end
+
+# Keeps every injector and drops every load, so the demand is empty.
+_injectors_only(::PSY.ElectricLoad) = false
+_injectors_only(::PSY.Component) = true
+
+@testset "$backend_pkg fuel plot without load data skips the load line" for (
+    backend_pkg,
+    backend,
+) in TEST_BACKENDS
+    save_dir = mktempdir()
+    p = @test_logs (:warn, r"No load data found") match_mode = :any plot_fuel(
+        fuel_results_uc;
+        backend = backend,
+        set_display = false,
+        filter_func = _injectors_only,
+        title = "no_load",
+        save = save_dir,
+    )
+    @test !("Load" in series_labels(p))
+    @test !isempty(series_labels(p))
+    @test length(readdir(save_dir)) == 1
+    # Standalone demand still requires load data.
+    @test_throws "No load data found" plot_demand(
+        fuel_results_uc;
+        backend = backend,
+        set_display = false,
+        filter_func = _injectors_only,
+    )
+end

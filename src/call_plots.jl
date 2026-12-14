@@ -185,12 +185,17 @@ function _resolve_title(kwargs, default = nothing)
     return String(title)
 end
 
-# Save path for a plot; spaces in the title become underscores.
+# Save path for a plot; spaces and path separators in the title become underscores.
 function _resolve_save_file(backend::PlottingBackend, title, kwargs)
     save_dir = get(kwargs, :save, nothing)
     isnothing(save_dir) && return nothing
     format = get(kwargs, :format, _default_save_format(backend))
-    name = replace(something(title, _UNTITLED_SAVE_NAME), " " => "_")
+    name = replace(
+        something(title, _UNTITLED_SAVE_NAME),
+        " " => "_",
+        "/" => "_",
+        "\\" => "_",
+    )
     return joinpath(save_dir, "$(name).$(format)")
 end
 
@@ -310,6 +315,8 @@ Plot demand from simulation results or a system load forecast.
 - `linestyle::Symbol = :solid`: line style
 - `filter_func::Function = `[`PowerSystems.get_available`](@extref PowerSystems InfrastructureSystems.get_available-Tuple{RenewableDispatch}):
   filter components included in the plot
+- `extra_load::Union{Nothing, AbstractVector{<:Real}} = nothing`: per-time-step values
+  added to the demand; its length must match the number of plotted time steps
 - `title::String = "Demand"`: plot title
 - [Plot styling keywords](@ref plot-style-keywords): shared options (`stack`, `bar`, `title`, …)
 - `backend::PlottingBackend = CairoMakieBackend()`: [`CairoMakieBackend`](@ref)`()` or
@@ -409,7 +416,44 @@ function _demand_data(system::PSY.System; kwargs...)
     return (PA.combine_categories(load.data), load.time)
 end
 
-function _plot_demand!(p, result::Union{IS.Results, PSY.System}, backend; kwargs...)
+# Adds `extra_load` to every demand column.
+_add_extra_load!(load_agg::DataFrames.DataFrame, ::Nothing) = load_agg
+
+function _add_extra_load!(load_agg::DataFrames.DataFrame, extra_load::AbstractVector)
+    length(extra_load) == DataFrames.nrow(load_agg) || throw(
+        DimensionMismatch(
+            "extra_load length $(length(extra_load)) != demand rows " *
+            "$(DataFrames.nrow(load_agg))",
+        ),
+    )
+    for c in DataFrames.names(load_agg)
+        load_agg[!, c] = load_agg[!, c] .+ extra_load
+    end
+    return load_agg
+end
+
+function _plot_demand!(
+    p,
+    result::Union{IS.Results, PSY.System},
+    backend;
+    extra_load = nothing,
+    kwargs...,
+)
+    load_agg, load_time = _demand_data(result; kwargs...)
+    isempty(load_agg) && throw(ArgumentError("No load data found"))
+    _add_extra_load!(load_agg, extra_load)
+    return _plot_demand_frame!(p, load_agg, load_time, result, backend; kwargs...)
+end
+
+# Draws an already computed demand frame of `result`.
+function _plot_demand_frame!(
+    p,
+    load_agg::DataFrames.DataFrame,
+    load_time::Vector,
+    result::Union{IS.Results, PSY.System},
+    backend;
+    kwargs...,
+)
     set_display = get(kwargs, :set_display, true)
     bar = get(kwargs, :bar, false)
 
@@ -417,10 +461,6 @@ function _plot_demand!(p, result::Union{IS.Results, PSY.System}, backend; kwargs
     y_label = get(kwargs, :y_label, bar ? "MWh" : "MW")
     save_file = _resolve_save_file(backend, title, kwargs)
 
-    load_agg, load_time = _demand_data(result; kwargs...)
-    if isempty(load_agg)
-        throw(ArgumentError("No load data found"))
-    end
     # Drop key words this wrapper handles itself.
     kwargs = Dict{Symbol, Any}(
         (k, v) for (k, v) in kwargs if k ∉ [:filter_func, :save, :title, :set_display]
@@ -469,6 +509,8 @@ Plot demand onto an existing plot handle.
 - `linestyle::Symbol = :solid`: line style
 - `filter_func::Function = `[`PowerSystems.get_available`](@extref PowerSystems InfrastructureSystems.get_available-Tuple{RenewableDispatch}):
   filter components included in the plot
+- `extra_load::Union{Nothing, AbstractVector{<:Real}} = nothing`: per-time-step values
+  added to the demand; its length must match the number of plotted time steps
 - `title::String = "Demand"`: plot title
 - [Plot styling keywords](@ref plot-style-keywords): shared options (`stack`, `bar`, `title`, …)
 - `backend::PlottingBackend = CairoMakieBackend()`: [`CairoMakieBackend`](@ref)`()` or
@@ -650,7 +692,9 @@ function _flatten_result_categories(data::Dict{String, DataFrames.DataFrame})
             push!(cols, "$(k)__$(c)" => df[!, c])
         end
     end
-    return DataFrames.DataFrame(cols)
+    # A "<entry>__<column>" label can repeat across entries (`A__B`/`C` and
+    # `A`/`B__C`); later ones get a numeric suffix.
+    return DataFrames.DataFrame(cols; makeunique = true)
 end
 
 function _plot_results!(
@@ -705,7 +749,8 @@ Each entry's `DateTime` column is dropped and the time axis is taken from the fi
 
 # Keyword Arguments
 - `combine_categories::Bool = true`: plot one aggregated trace per entry; when `false`,
-  plot one trace per column, labeled `"<entry>__<column>"`
+  plot one trace per column, labeled `"<entry>__<column>"` (repeated labels get a numeric
+  suffix)
 - `names::Vector{String}`: subset and order of the entries to plot when
   `combine_categories = true`
 - `aggregate::Function`: reduction applied to each entry's `time × column` matrix when
@@ -735,7 +780,8 @@ Plot a results dictionary onto an existing plot handle.
 
 # Keyword Arguments
 - `combine_categories::Bool = true`: plot one aggregated trace per entry; when `false`,
-  plot one trace per column, labeled `"<entry>__<column>"`
+  plot one trace per column, labeled `"<entry>__<column>"` (repeated labels get a numeric
+  suffix)
 - `names::Vector{String}`: subset and order of the entries to plot when
   `combine_categories = true`
 - `aggregate::Function`: reduction applied to each entry's `time × column` matrix when
@@ -1209,9 +1255,16 @@ _stack_title(s::_ReserveStack) = _join_service_names(s.services, " + ")
 _overlay_keyword(::_FuelStack) = :load
 _overlay_keyword(::_ReserveStack) = :requirement
 
-# The load line is end-use demand only; storage charging is its own band.
-_plot_overlay!(p, ::_FuelStack, result::IS.Results, backend; kwargs...) =
-    _plot_demand!(p, result, backend; kwargs...)
+# The load line is end-use demand only; storage charging is its own band. Without
+# load results the stack is plotted alone.
+function _plot_overlay!(p, ::_FuelStack, result::IS.Results, backend; kwargs...)
+    load_agg, load_time = _demand_data(result; kwargs...)
+    if isempty(load_agg)
+        @warn "No load data found; plotting the stack without the load line"
+        return p
+    end
+    return _plot_demand_frame!(p, load_agg, load_time, result, backend; kwargs...)
+end
 
 function _plot_overlay!(
     p,
@@ -1235,9 +1288,11 @@ function _plot_stack_with_overlay!(p, kind, result::IS.Results, backend; kwargs.
     stack = get(kwargs, :stack, true)
     palette = get(kwargs, :palette, PALETTE)
     save_file = _resolve_save_file(backend, title, kwargs)
+    haskey(kwargs, :extra_load) &&
+        @warn "The `extra_load` key word applies to `plot_demand` only and is ignored"
     kwargs = Dict{Symbol, Any}(
-        (k, v) for
-        (k, v) in kwargs if k ∉ [:title, :save, :set_display, _overlay_keyword(kind)]
+        (k, v) for (k, v) in kwargs if
+        k ∉ [:title, :save, :set_display, :extra_load, _overlay_keyword(kind)]
     )
     kwargs[:resolution] = get(() -> _plot_resolution(result), kwargs, :resolution)
 

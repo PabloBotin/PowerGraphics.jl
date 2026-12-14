@@ -234,3 +234,65 @@ end
     @test series_values(p, "Load") ≈ end_use
     @test end_use ≈ old_api_demand(storage_results_uc)
 end
+
+@testset "$backend_pkg extra_load is added to standalone demand only" for (
+    backend_pkg,
+    backend,
+) in TEST_BACKENDS
+    base = series_values(
+        plot_demand(storage_results_uc; backend = backend, set_display = false),
+        "Load",
+    )
+    extra = collect(1.0:length(base))
+    @test series_values(
+        plot_demand(
+            storage_results_uc;
+            backend = backend,
+            set_display = false,
+            extra_load = extra,
+        ),
+        "Load",
+    ) ≈ base .+ extra
+    @test series_values(
+        plot_demand!(
+            PG._empty_plot(backend),
+            storage_results_uc;
+            backend = backend,
+            set_display = false,
+            extra_load = extra,
+        ),
+        "Load",
+    ) ≈ base .+ extra
+    @test_throws DimensionMismatch plot_demand(
+        storage_results_uc;
+        backend = backend,
+        set_display = false,
+        extra_load = extra[2:end],
+    )
+
+    # On the `PSY.System` path every demand column is shifted.
+    sys = deepcopy(PSB.build_system(PSB.PSITestSystems, "c_sys5_uc"))
+    window = (initial_time = collect(get_forecast_initial_times(sys))[2], horizon = 3)
+    sys_base = plot_demand(sys; backend = backend, set_display = false, window...)
+    sys_extra = plot_demand(
+        sys;
+        backend = backend,
+        set_display = false,
+        extra_load = [1.0, 2.0, 3.0],
+        window...,
+    )
+    for (a, b) in zip(series_ydata(sys_extra), series_ydata(sys_base))
+        @test a ≈ b .+ [1.0, 2.0, 3.0]
+    end
+
+    # The fuel plot load line is end-use demand, so `extra_load` is ignored.
+    p_fuel =
+        @test_logs (:warn, r"`extra_load` key word applies to `plot_demand` only") match_mode =
+            :any plot_fuel(
+            storage_results_uc;
+            backend = backend,
+            set_display = false,
+            extra_load = extra,
+        )
+    @test series_values(p_fuel, "Load") ≈ base
+end

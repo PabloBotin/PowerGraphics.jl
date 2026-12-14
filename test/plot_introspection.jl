@@ -12,7 +12,7 @@ One drawn series read back out of a plot object.
 - `color`: the series color canonicalized to `(r, g, b)` bytes in `0:255`, so a
   CairoMakie `Colors.RGBA` and a PlotlyLight `"rgba(r, g, b, a)"` string compare
   equal when they select the same palette entry.
-- `kind`: `:line`, `:stairs`, `:band`, `:bar` (CairoMakie) or `:scatter`,
+- `kind`: `:line`, `:stairs`, `:band`, `:bar`, `:hline` (CairoMakie) or `:scatter`,
   `:bar` (PlotlyLight).
 - `linewidth`: the drawn line width, or `nothing` for marks that carry none
   (bands and bars on either backend).
@@ -146,6 +146,21 @@ function _makie_point_series(mark, kind::Symbol)
             _ycoords(mark[1][]),
             _canonical_color(mark.attributes[:color][]),
             kind,
+            _makie_linewidth(mark),
+        ),
+    ]
+end
+
+# A bar-mode reference line: one level per labeled `hlines!` call.
+function _makie_series(mark::Makie.HLines)
+    labels = _makie_labels(mark)
+    isempty(labels) && return PlotSeries[]
+    return [
+        PlotSeries(
+            only(labels),
+            [Float64(y) for y in mark[1][]],
+            _canonical_color(mark.attributes[:color][]),
+            :hline,
             _makie_linewidth(mark),
         ),
     ]
