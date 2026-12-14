@@ -2,8 +2,9 @@
 # Supports CairoMakie (default) and PlotlyLight (optional)
 
 """
-Supertype of the plotting backends, passed to every `plot_*` function as the
-`backend` key word.
+Supertype of the plotting backends, passed as the `backend` key word to the
+backend-neutral `plot_*` functions (default [`CairoMakieBackend`](@ref)`()`). The
+deprecated `_plotly` wrappers do not accept it.
 
 Subtypes: [`CairoMakieBackend`](@ref), [`PlotlyLightBackend`](@ref).
 """
@@ -12,7 +13,7 @@ abstract type PlottingBackend end
 """
 Render with [CairoMakie](https://docs.makie.org/stable/) — static,
 publication-quality plots saved as `png`, `pdf`, or `svg`. This is the default
-`backend` of every `plot_*` function. Requires `using CairoMakie`.
+`backend` of the backend-neutral `plot_*` functions. Requires `using CairoMakie`.
 """
 struct CairoMakieBackend <: PlottingBackend end
 

@@ -37,7 +37,7 @@ Every plot function takes a `backend` key word, defaulting to
 `CairoMakieBackend()`:
 
 ```julia
-using CairoMakie     # or `using PlotlyLight`
+using CairoMakie, PlotlyLight   # load the backends you plot with
 using PowerGraphics
 
 # where `res` is a PowerSimulations.SimulationResults object
