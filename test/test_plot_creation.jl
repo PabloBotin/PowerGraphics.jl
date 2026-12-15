@@ -490,3 +490,58 @@ end
     p = plot_dataframe(df; bar = true, stack = false, set_display = false)
     @test p.legend_labels == ["a", "b"]
 end
+
+# Labels of the entries of the single legend in a CairoMakie plot's figure.
+function _legend_entry_labels(p)
+    legend = only(elem for elem in p.figure.content if elem isa CairoMakie.Legend)
+    return [entry.label[] for group in legend.entrygroups[] for entry in last(group)]
+end
+
+# Element types of the entries of the single legend in a CairoMakie plot's figure.
+function _legend_entry_types(p)
+    legend = only(elem for elem in p.figure.content if elem isa CairoMakie.Legend)
+    return [
+        typeof(only(entry.elements)) for group in legend.entrygroups[] for
+        entry in last(group)
+    ]
+end
+
+@testset "legend lists series added after a bar plot" begin
+    time = DateTime(2024, 1, 1):Hour(1):DateTime(2024, 1, 1, 1)
+    bars = DataFrames.DataFrame("DateTime" => time, "a" => [1.0, 2.0], "b" => [3.0, 4.0])
+    line = DataFrames.DataFrame("DateTime" => time, "load" => [5.0, 6.0])
+    p = plot_dataframe(bars; bar = true, set_display = false)
+    plot_dataframe!(p, line; set_display = false)
+    @test p.legend_labels == ["a", "b", "load"]
+    @test _legend_entry_labels(p) == p.legend_labels
+end
+
+@testset "time-series legend follows draw order" begin
+    time = DateTime(2024, 1, 1):Hour(1):DateTime(2024, 1, 1, 2)
+    df = DataFrames.DataFrame(
+        "DateTime" => time,
+        "gen" => [3.0, 4.0, 5.0],
+        "charge" => [-1.0, -2.0, 0.5],
+        "pv" => [0.0, 1.0, 2.0],
+    )
+    lines_plot = plot_dataframe(df; set_display = false)
+    @test _legend_entry_labels(lines_plot) == series_labels(lines_plot)
+    @test all(==(CairoMakie.LineElement), _legend_entry_types(lines_plot))
+    area_plot = plot_dataframe(df; stack = true, set_display = false)
+    # The net-negative series is drawn first.
+    @test first(_legend_entry_labels(area_plot)) == "charge"
+    @test _legend_entry_labels(area_plot) == series_labels(area_plot)
+    @test all(==(CairoMakie.PolyElement), _legend_entry_types(area_plot))
+    stair_plot = plot_dataframe(df; stack = true, stair = true, set_display = false)
+    @test _legend_entry_labels(stair_plot) == series_labels(stair_plot)
+    @test all(==(CairoMakie.LineElement), _legend_entry_types(stair_plot))
+end
+
+@testset "empty title saves under the untitled name" begin
+    time = DateTime(2024, 1, 1):Hour(1):DateTime(2024, 1, 1, 1)
+    df = DataFrames.DataFrame("DateTime" => time, "a" => [1.0, 2.0])
+    mktempdir() do dir
+        plot_dataframe(df; title = "", save = dir, set_display = false)
+        @test isfile(joinpath(dir, "dataframe.png"))
+    end
+end

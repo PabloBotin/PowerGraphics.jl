@@ -137,7 +137,7 @@ function _series_draw_order(data::AbstractMatrix)
     return _series_draw_order(_series_is_negative(data))
 end
 
-# Legacy "no title" value; normalized to `nothing`.
+# Legacy "no title" value; normalized to `nothing`, as is `""`.
 const _NO_TITLE_SENTINEL = " "
 
 # Base name a plot is saved under when it carries no title.
@@ -179,7 +179,7 @@ end
 
 function _resolve_title(kwargs, default = nothing)
     title = get(kwargs, :title, default)
-    if isnothing(title) || title == _NO_TITLE_SENTINEL
+    if isnothing(title) || title in ("", _NO_TITLE_SENTINEL)
         return nothing
     end
     return String(title)

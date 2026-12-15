@@ -6,7 +6,7 @@ mutable struct CairoMakiePlot
     axis::CairoMakie.Axis
     series_count::Int
     has_legend::Bool
-    # Legend entries for bar plots, whose stacked `barplot!` carries no per-bar labels.
+    # Legend entries for every drawn series, in draw order.
     legend_labels::Vector{String}
     legend_elements::Vector{CairoMakie.LegendElement}
 end
@@ -17,6 +17,24 @@ function PowerGraphics._empty_plot(backend::PowerGraphics.CairoMakieBackend)
     fig = CairoMakie.Figure(; size = (1280, 720))
     ax = CairoMakie.Axis(fig[1, 1])
     return CairoMakiePlot(fig, ax, 0, false, String[], CairoMakie.LegendElement[])
+end
+
+function _record_legend_entry!(
+    plot::CairoMakiePlot,
+    label::AbstractString,
+    element::CairoMakie.LegendElement,
+)
+    push!(plot.legend_labels, label)
+    push!(plot.legend_elements, element)
+    return
+end
+
+function _line_legend_element(color, opts::PowerGraphics._PlotOptions)
+    return CairoMakie.LineElement(;
+        color = color,
+        linestyle = opts.linestyle,
+        linewidth = opts.linewidth,
+    )
 end
 
 PowerGraphics._drawn_series_count(
@@ -82,14 +100,10 @@ function PowerGraphics._dataframe_plots_internal(
                     linestyle = opts.linestyle,
                     linewidth = opts.linewidth,
                 )
-                push!(plot.legend_labels, string(label))
-                push!(
-                    plot.legend_elements,
-                    CairoMakie.LineElement(;
-                        color = seriescolor[ix],
-                        linestyle = opts.linestyle,
-                        linewidth = opts.linewidth,
-                    ),
+                _record_legend_entry!(
+                    plot,
+                    string(label),
+                    _line_legend_element(seriescolor[ix], opts),
                 )
             end
         elseif opts.stack
@@ -109,11 +123,13 @@ function PowerGraphics._dataframe_plots_internal(
                 color = bar_colors,
                 label = string.(labels),
             )
-            append!(plot.legend_labels, string.(labels))
-            append!(
-                plot.legend_elements,
-                [CairoMakie.PolyElement(; color = c) for c in bar_colors],
-            )
+            for (label, c) in zip(labels, bar_colors)
+                _record_legend_entry!(
+                    plot,
+                    string(label),
+                    CairoMakie.PolyElement(; color = c),
+                )
+            end
 
             plot.axis.xticks = ([1], [""])
         else
@@ -127,8 +143,11 @@ function PowerGraphics._dataframe_plots_internal(
                     color = color,
                     label = string(label),
                 )
-                push!(plot.legend_labels, string(label))
-                push!(plot.legend_elements, CairoMakie.PolyElement(; color = color))
+                _record_legend_entry!(
+                    plot,
+                    string(label),
+                    CairoMakie.PolyElement(; color = color),
+                )
             end
             plot.axis.xticks = (collect(x_positions), string.(labels))
             # Long category labels (e.g. "APV: RenewableDispatch__Curtailment")
@@ -171,6 +190,11 @@ function PowerGraphics._dataframe_plots_internal(
                         up;
                         color = (color, 0.3),
                     )
+                    _record_legend_entry!(
+                        plot,
+                        string(labels[ix]),
+                        _line_legend_element(color, opts),
+                    )
                 else
                     # Filled band only. A per-band outline line is omitted on
                     # purpose: for intermittent series (PV at night, idle
@@ -184,6 +208,11 @@ function PowerGraphics._dataframe_plots_internal(
                         up;
                         color = (color, 0.7),
                         label = string(labels[ix]),
+                    )
+                    _record_legend_entry!(
+                        plot,
+                        string(labels[ix]),
+                        CairoMakie.PolyElement(; color = (color, 0.7)),
                     )
                 end
             end
@@ -217,6 +246,11 @@ function PowerGraphics._dataframe_plots_internal(
                         linewidth = opts.linewidth,
                     )
                 end
+                _record_legend_entry!(
+                    plot,
+                    string(labels[ix]),
+                    _line_legend_element(color, opts),
+                )
             end
         else
             for ix in draw_order
@@ -243,6 +277,11 @@ function PowerGraphics._dataframe_plots_internal(
                         linewidth = opts.linewidth,
                     )
                 end
+                _record_legend_entry!(
+                    plot,
+                    string(labels[ix]),
+                    _line_legend_element(color, opts),
+                )
             end
         end
 
@@ -271,23 +310,23 @@ function PowerGraphics._dataframe_plots_internal(
             legend_kwargs[:labelsize] = opts.legend_font_size
         end
 
-        # Bar plots use the hand-built entries; other plots read the axis.
-        legend_content = if isempty(plot.legend_labels)
-            (plot.axis,)
-        else
-            (plot.legend_elements, plot.legend_labels)
-        end
         if opts.legend_position == :bottom
             CairoMakie.Legend(
                 plot.figure[2, 1],
-                legend_content...;
+                plot.legend_elements,
+                plot.legend_labels;
                 orientation = :horizontal,
                 tellwidth = false,
                 tellheight = true,
                 legend_kwargs...,
             )
         else
-            CairoMakie.Legend(plot.figure[1, 2], legend_content...; legend_kwargs...)
+            CairoMakie.Legend(
+                plot.figure[1, 2],
+                plot.legend_elements,
+                plot.legend_labels;
+                legend_kwargs...,
+            )
         end
         plot.has_legend = true
     end
