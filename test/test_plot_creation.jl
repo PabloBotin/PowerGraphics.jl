@@ -544,4 +544,8 @@ end
         plot_dataframe(df; title = "", save = dir, set_display = false)
         @test isfile(joinpath(dir, "dataframe.png"))
     end
+    # An explicit empty title clears an existing one in place.
+    p = plot_dataframe(df; title = "Old", set_display = false)
+    plot_dataframe!(p, df; title = "", set_display = false)
+    @test p.axis.title[] == ""
 end

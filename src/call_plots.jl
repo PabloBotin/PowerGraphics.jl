@@ -137,7 +137,7 @@ function _series_draw_order(data::AbstractMatrix)
     return _series_draw_order(_series_is_negative(data))
 end
 
-# Legacy "no title" value; normalized to `nothing`, as is `""`.
+# Legacy "no title" value; normalized to `nothing`.
 const _NO_TITLE_SENTINEL = " "
 
 # Base name a plot is saved under when it carries no title.
@@ -179,19 +179,20 @@ end
 
 function _resolve_title(kwargs, default = nothing)
     title = get(kwargs, :title, default)
-    if isnothing(title) || title in ("", _NO_TITLE_SENTINEL)
+    if isnothing(title) || title == _NO_TITLE_SENTINEL
         return nothing
     end
     return String(title)
 end
 
-# Save path for a plot; spaces and path separators in the title become underscores.
+# Save path for a plot; an empty title saves under the untitled name, and spaces and
+# path separators in the title become underscores.
 function _resolve_save_file(backend::PlottingBackend, title, kwargs)
     save_dir = get(kwargs, :save, nothing)
     isnothing(save_dir) && return nothing
     format = get(kwargs, :format, _default_save_format(backend))
     name = replace(
-        something(title, _UNTITLED_SAVE_NAME),
+        isnothing(title) || isempty(title) ? _UNTITLED_SAVE_NAME : title,
         " " => "_",
         "/" => "_",
         "\\" => "_",
